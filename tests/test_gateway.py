@@ -25,6 +25,23 @@ class CachedGatewayTest(unittest.TestCase):
             gw.complete(Request("m", "hi", temperature=0.7))
         self.assertEqual(provider.calls, 3)
 
+    def test_bypass_skips_the_cache_for_that_call_only(self):
+        provider = FakeProvider()
+        gw = gateway(provider)
+        gw.complete(Request("m", "hi"))
+        gw.complete(Request("m", "hi"), bypass_cache=True)
+        self.assertEqual(provider.calls, 2)
+        gw.complete(Request("m", "hi"))
+        self.assertEqual(provider.calls, 2)
+        self.assertEqual(gw.hits, 1)
+
+    def test_bypassed_answer_is_not_stored(self):
+        provider = FakeProvider()
+        gw = gateway(provider)
+        gw.complete(Request("m", "fresh"), bypass_cache=True)
+        gw.complete(Request("m", "fresh"))
+        self.assertEqual(provider.calls, 2)
+
     def test_concurrent_duplicates_make_one_call(self):
         provider = FakeProvider(latency=0.1)
         gw = gateway(provider)
