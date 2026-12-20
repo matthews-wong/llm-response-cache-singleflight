@@ -46,3 +46,7 @@ traffic or a real model.
     print(gateway.complete(Request("model", "hello")).text)
 
 Swap `FakeProvider` for any object with a `complete(request) -> Response` method.
+
+Pass `bypass_cache=True` to `complete` to skip lookup, coalescing and storage for one call.
+`gateway.stats()` returns a frozen snapshot with `hits`, `misses`, `coalesced`, `bypassed` and
+`provider_calls`. Sampled requests (temperature above 0) count as bypassed.
