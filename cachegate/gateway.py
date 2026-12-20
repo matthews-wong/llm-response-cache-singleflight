@@ -25,9 +25,10 @@ class CachedGateway:
         self.coalesced = 0
         self.provider_calls = 0
 
-    def complete(self, request: Request) -> Response:
+    def complete(self, request: Request, bypass_cache: bool = False) -> Response:
         # A sampled answer is not reproducible, so reusing it would be wrong.
-        if request.temperature != 0:
+        # bypass_cache skips lookup, coalescing and storage for this call only.
+        if bypass_cache or request.temperature != 0:
             return self._call(request)
 
         key = request_key(request)
