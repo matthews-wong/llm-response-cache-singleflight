@@ -1,11 +1,21 @@
 """Cache in front of a provider, with single-flight for concurrent duplicates."""
 
 import threading
+from dataclasses import dataclass
 from typing import Dict, Optional
 
 from .keys import request_key
 from .provider import Provider, Request, Response
 from .store import TTLCache
+
+
+@dataclass(frozen=True)
+class GatewayStats:
+    hits: int
+    misses: int
+    coalesced: int
+    bypassed: int
+    provider_calls: int
 
 
 class _Flight:
@@ -23,12 +33,16 @@ class CachedGateway:
         self._inflight: Dict[str, _Flight] = {}
         self.hits = 0
         self.coalesced = 0
+        self.misses = 0
+        self.bypassed = 0
         self.provider_calls = 0
 
     def complete(self, request: Request, bypass_cache: bool = False) -> Response:
         # A sampled answer is not reproducible, so reusing it would be wrong.
         # bypass_cache skips lookup, coalescing and storage for this call only.
         if bypass_cache or request.temperature != 0:
+            with self._lock:
+                self.bypassed += 1
             return self._call(request)
 
         key = request_key(request)
@@ -42,6 +56,7 @@ class CachedGateway:
             flight = self._inflight.get(key)
             leader = flight is None
             if leader:
+                self.misses += 1
                 flight = self._inflight[key] = _Flight()
             else:
                 self.coalesced += 1
@@ -64,6 +79,16 @@ class CachedGateway:
             with self._lock:
                 del self._inflight[key]
             flight.done.set()
+
+    def stats(self) -> GatewayStats:
+        with self._lock:
+            return GatewayStats(
+                hits=self.hits,
+                misses=self.misses,
+                coalesced=self.coalesced,
+                bypassed=self.bypassed,
+                provider_calls=self.provider_calls,
+            )
 
     def _call(self, request: Request) -> Response:
         with self._lock:

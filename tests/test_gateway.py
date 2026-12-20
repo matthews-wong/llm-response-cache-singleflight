@@ -42,6 +42,34 @@ class CachedGatewayTest(unittest.TestCase):
         gw.complete(Request("m", "fresh"))
         self.assertEqual(provider.calls, 2)
 
+    def test_stats_split_hits_misses_and_bypasses(self):
+        gw = gateway(FakeProvider())
+        gw.complete(Request("m", "a"))
+        gw.complete(Request("m", "a"))
+        gw.complete(Request("m", "a"), bypass_cache=True)
+        gw.complete(Request("m", "b", temperature=0.5))
+        stats = gw.stats()
+        self.assertEqual(
+            (stats.hits, stats.misses, stats.coalesced, stats.bypassed),
+            (1, 1, 0, 2),
+        )
+        self.assertEqual(stats.provider_calls, 3)
+
+    def test_stats_count_coalesced_waiters(self):
+        gw = gateway(FakeProvider(latency=0.1))
+        threads = [
+            threading.Thread(target=gw.complete, args=(Request("m", "same"),))
+            for _ in range(6)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        stats = gw.stats()
+        self.assertEqual(stats.misses, 1)
+        self.assertEqual(stats.provider_calls, 1)
+        self.assertEqual(stats.hits + stats.coalesced, 5)
+
     def test_concurrent_duplicates_make_one_call(self):
         provider = FakeProvider(latency=0.1)
         gw = gateway(provider)
